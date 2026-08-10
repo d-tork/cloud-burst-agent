@@ -19,11 +19,11 @@ load_config
 show_all=0
 [[ "${1:-}" == "--all" ]] && show_all=1
 
-catalog="$(rp GET "/catalog/gpus?include=AVAILABILITY")"
+catalog="$(rp_read "/catalog/gpus?include=AVAILABILITY")" \
+  || die "cannot read the GPU catalog right now — try again in a moment"
 
 home_dc=""
-if [[ "$NETWORK_VOLUME_ID" != "none" ]]; then
-  volumes="$(rp GET "/network-volumes")"
+if [[ "$NETWORK_VOLUME_ID" != "none" ]] && volumes="$(rp_read "/network-volumes")"; then
   if [[ -n "$NETWORK_VOLUME_ID" ]]; then
     home_dc="$(jq -r --arg id "$NETWORK_VOLUME_ID" '(.networkVolumes[]? | select(.id == $id) | .dataCenter) // ""' <<<"$volumes")"
   else

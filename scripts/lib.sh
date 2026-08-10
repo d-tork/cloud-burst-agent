@@ -87,6 +87,42 @@ rp_try() {
   [[ "$status" == 2* ]]
 }
 
+# rp_read PATH [ATTEMPTS] — a GET that tolerates a flaky API, for read-only
+# commands where crashing is worse than waiting. Retries transient failures
+# (429, 5xx, connection errors) with a short backoff.
+#
+# Prints the body and returns 0 on success; returns 2 when the resource is
+# genuinely gone (404); returns 1 when we could not find out. Callers MUST
+# distinguish 1 from an empty result — "we could not reach the API" is not the
+# same as "nothing is running", and reporting the latter would be a lie about
+# billing. Mutating paths (up/down) deliberately keep using `rp` and fail loudly.
+rp_read() {
+  local path="$1" attempts="${2:-3}"
+  local i=0 result rc http payload
+  while :; do
+    i=$(( i + 1 ))
+    result="$(rp_try GET "$path")" && rc=0 || rc=$?
+    http="${result%%$'\t'*}"
+    payload="${result#*$'\t'}"
+
+    if (( rc == 0 )); then
+      printf '%s' "$payload"
+      return 0
+    fi
+
+    case "$http" in
+      404)     return 2 ;;
+      401|403) warn "Runpod rejected the API key (HTTP $http)"; return 1 ;;
+    esac
+
+    if (( i >= attempts )); then
+      warn "Runpod API unreachable after $attempts attempts (last: HTTP $http)"
+      return 1
+    fi
+    sleep "$i"
+  done
+}
+
 # --- pod state -------------------------------------------------------------
 
 save_state() {  # save_state KEY VALUE ...

@@ -9,10 +9,17 @@ need curl
 need jq
 load_env
 
-pods="$(rp GET "/pods")"
-live="$(jq -r '[.pods[]? | select(.status != "TERMINATED")] | length' <<<"$pods")"
+if pods="$(rp_read "/pods")"; then
+  live="$(jq -r '[.pods[]? | select(.status != "TERMINATED")] | length' <<<"$pods")"
+else
+  # Never downgrade "could not check" into "nothing is billing".
+  pods=""; live="unknown"
+fi
 
-if [[ "$live" == "0" ]]; then
+if [[ "$live" == "unknown" ]]; then
+  printf '\n  %sCould not reach Runpod — cannot confirm what is running.%s\n' "$C_YEL" "$C_OFF" >&2
+  printf '  Check https://console.runpod.io/pods before assuming nothing is billing.\n\n' >&2
+elif [[ "$live" == "0" ]]; then
   ok "no live pods — nothing is billing"
 else
   printf '\n%-16s %-14s %-22s %-10s %s\n' "POD" "STATUS" "GPU" "\$/HR" "UPTIME" >&2
@@ -42,6 +49,6 @@ EOF
       "$C_YEL" "$C_OFF" >&2
   fi
   printf '\n' >&2
-elif [[ "$live" != "0" ]]; then
+elif [[ "$live" != "0" && "$live" != "unknown" ]]; then
   warn "pods are running but none are tracked locally — terminate with: scripts/down.sh <pod-id>"
 fi
