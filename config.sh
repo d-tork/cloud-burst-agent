@@ -77,10 +77,21 @@ GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 # Qwen3 emits Hermes-style tool calls.
 TOOL_CALL_PARSER="${TOOL_CALL_PARSER:-hermes}"
 
-# Extra flags appended verbatim to the vLLM server command. Useful additions:
-#   --reasoning-parser qwen3     expose <think> blocks as reasoning_content
+# Qwen3 is a hybrid reasoning model: without a reasoning parser its <think>
+# block is emitted as ordinary message content, which coding agents then treat
+# as part of the answer (aider will happily commit the model's train of thought
+# as your commit message). This routes it to the separate `reasoning_content`
+# field instead.
+#
+# Extra flags appended verbatim to the vLLM server command. Other useful ones:
+#   --default-chat-template-kwargs '{"enable_thinking":false}'
+#       turn thinking off entirely — roughly halves latency per edit, which is
+#       usually the better trade for an agent doing many small edits
 #   --rope-scaling '{"rope_type":"yarn","factor":4.0,...}'   for 128k context
-VLLM_EXTRA_ARGS="${VLLM_EXTRA_ARGS:-}"
+#
+# Runpod passes `args` as one string and splits on whitespace, so JSON values
+# here must contain no spaces.
+VLLM_EXTRA_ARGS="${VLLM_EXTRA_ARGS:---reasoning-parser qwen3}"
 
 # Set to a HuggingFace token if you switch MODEL to a gated repo.
 HUGGING_FACE_HUB_TOKEN="${HUGGING_FACE_HUB_TOKEN:-}"
@@ -98,7 +109,7 @@ MAX_HOURS="${MAX_HOURS:-4}"
 
 # Terminate after this many minutes with no inference activity (no running
 # requests and no new prompt tokens). Set to 0 to disable idle shutdown.
-IDLE_MINUTES="${IDLE_MINUTES:-30}"
+IDLE_MINUTES="${IDLE_MINUTES:-60}"
 
 # How long to wait for the model to download and load before giving up.
 READY_TIMEOUT_MINUTES="${READY_TIMEOUT_MINUTES:-25}"

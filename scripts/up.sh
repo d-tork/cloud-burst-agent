@@ -173,9 +173,14 @@ vllm_args+=" --max-model-len $MAX_MODEL_LEN --gpu-memory-utilization $GPU_MEM_UT
 [[ -n "$TOOL_CALL_PARSER" ]] && vllm_args+=" --enable-auto-tool-choice --tool-call-parser $TOOL_CALL_PARSER"
 [[ -n "$VLLM_EXTRA_ARGS" ]] && vllm_args+=" $VLLM_EXTRA_ARGS"
 
-# Point the HuggingFace cache at the volume so the next pod starts warm.
-hf_home=""
-[[ -n "$volume_id" ]] && hf_home="$VOLUME_MOUNT_PATH/huggingface"
+# Point the HuggingFace cache at the volume so the next pod starts warm. Same
+# for vLLM's torch.compile cache, which otherwise lands on the ephemeral
+# container disk and gets recompiled (~40s) on every single start.
+hf_home=""; vllm_cache=""
+if [[ -n "$volume_id" ]]; then
+  hf_home="$VOLUME_MOUNT_PATH/huggingface"
+  vllm_cache="$VOLUME_MOUNT_PATH/vllm-cache"
+fi
 
 build_body() {  # build_body GPU_ID
   jq -n \
@@ -190,6 +195,7 @@ build_body() {  # build_body GPU_ID
     --arg vllm_key "$vllm_key" \
     --arg hf "$HUGGING_FACE_HUB_TOKEN" \
     --arg hf_home "$hf_home" \
+    --arg vllm_cache "$vllm_cache" \
     --arg volume_id "$volume_id" \
     --arg volume_path "$VOLUME_MOUNT_PATH" \
     --arg dc "$volume_dc" \
@@ -198,8 +204,9 @@ build_body() {  # build_body GPU_ID
        gpu: { id: $gpu, count: $count },
        ports: [ $port ],
        env: ({ VLLM_API_KEY: $vllm_key, HF_HUB_ENABLE_HF_TRANSFER: "1" }
-             + (if $hf      == "" then {} else { HUGGING_FACE_HUB_TOKEN: $hf } end)
-             + (if $hf_home == "" then {} else { HF_HOME: $hf_home } end))
+             + (if $hf         == "" then {} else { HUGGING_FACE_HUB_TOKEN: $hf } end)
+             + (if $hf_home    == "" then {} else { HF_HOME: $hf_home } end)
+             + (if $vllm_cache == "" then {} else { VLLM_CACHE_ROOT: $vllm_cache } end))
      }
      + (if $dc == "" then {} else { dataCenterIds: [ $dc ] } end)
      + (if $volume_id == "" then {}

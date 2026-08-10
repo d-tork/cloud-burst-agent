@@ -1,5 +1,8 @@
 # Runpod.IO
 
+Measured startup timings, costs, and observed availability live in
+[docs/timings.md](docs/timings.md) — read that before assuming a restart is cheap.
+
 ## Quick start
 
 ```bash
@@ -123,6 +126,33 @@ across every region.
 
 Size the volume for the weights: `Qwen3-32B-FP8` is ~33GB, so a 50GB volume holds exactly
 one such model plus headroom. The volume bills continuously, unlike the pod.
+
+## Driving it from a CLI agent
+
+[aider](https://aider.chat) is the quickest thing to get working, and the exports from
+`make env` are exactly the ones it reads:
+
+```bash
+uv tool install --force --python python3.12 --with pip aider-chat@latest
+eval "$(make env)"
+aider --model "openai/$OPENAI_MODEL"
+```
+
+The `openai/` prefix is required — it tells litellm to use the OpenAI protocol against
+`OPENAI_API_BASE` rather than looking the model up in its registry.
+
+Aider is the pragmatic first choice for a self-hosted 32B because it edits through
+search/replace blocks in ordinary message content rather than long chains of native tool
+calls, which is the part open models are weakest at. Tool calling *does* work here
+(`--enable-auto-tool-choice --tool-call-parser hermes` is set, verified returning
+`finish_reason: tool_calls`), so fully agentic TUIs like
+[opencode](https://github.com/sst/opencode) (`npm i -g opencode-ai`) or
+[goose](https://github.com/block/goose) are viable too — they just lean harder on the
+model's weakest axis.
+
+Anything speaking the OpenAI protocol works the same way: set the base URL to
+`https://<POD-ID>-8000.proxy.runpod.net/v1`, the key to the token in `.pod`, and the model
+to `Qwen/Qwen3-32B-FP8`.
 
 ## What the scripts do
 
