@@ -4,6 +4,11 @@ This is an experiment to see how easily and how quickly I can spin up a cloud GP
 and put it to work as an agentic AI platform for coding tasks. This is intended as a "burst" capability to supplement
 my smaller local GPU.
 
+## Status
+
+Implemented — see [RUNPOD.md](RUNPOD.md). `make up` provisions the pod and waits for the
+model; `make down` terminates it. `make status` shows what is billing.
+
 ## General scaffolding brainstorm
 
 ```text

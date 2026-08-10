@@ -1,0 +1,7 @@
+# Secrets — RUNPOD_API_KEY lives here
+.env
+
+# Local pod state / logs (written by scripts/)
+.pod
+.watchdog.log
+.watchdog.pid

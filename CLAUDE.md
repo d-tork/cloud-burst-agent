@@ -4,7 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-This repository is in the brainstorming/planning stage — it currently contains only `README.md` and no code, scripts, or configuration. There are no build, lint, or test commands yet because nothing has been implemented.
+Steps 2-6 of the workflow below are implemented as bash + `curl` against the Runpod REST
+v2 API (`https://api.runpod.io/v2`, spec at `/openapi.json`). No test suite yet;
+`make check` syntax-checks every script without touching the API.
+
+- `config.sh` — all tunables (GPU type, model, vLLM flags, billing caps). Env vars override.
+- `scripts/lib.sh` — shared helpers: `.env` loading, the `rp` API wrapper, `.pod` state file.
+- `scripts/{up,down,status,logs,chat,env,watchdog}.sh` — one concern each, all driven by the `Makefile`.
+- `RUNPOD.md` — how it works, plus the two known gaps (watchdog dies with the local machine; no SSH/Tailscale without a custom image).
+
+`.env` holds `RUNPOD_API_KEY` and is gitignored, as is `.pod` (which holds the generated
+per-pod vLLM bearer token). Never print either into a commit, log, or artifact.
 
 ## Intent
 
