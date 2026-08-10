@@ -1,0 +1,32 @@
+// Working opencode config for the burst GPU. Copy to ~/.config/opencode/opencode.jsonc
+// (or ./opencode.jsonc in a project) and update baseURL when the pod id changes:
+//
+//   make status     # prints the current endpoint
+//   export VLLM_API_KEY=$(. .pod && echo "$VLLM_API_KEY")
+//
+// Two things that produce a bare "Not found":
+//   1. baseURL must end in /v1 — vLLM serves nothing at the root.
+//   2. the models key must be the exact id from GET /v1/models, not a placeholder.
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "runpod": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Runpod vLLM",
+      "options": {
+        "baseURL": "https://REPLACE-POD-ID-8000.proxy.runpod.net/v1",
+        "apiKey": "{env:VLLM_API_KEY}"
+      },
+      "models": {
+        "Qwen/Qwen3-32B-FP8": {
+          "name": "Runpod cloud Qwen3 32B",
+          // Must not exceed the server's --max-model-len (MAX_MODEL_LEN in config.sh).
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
+        }
+      }
+    }
+  }
+}

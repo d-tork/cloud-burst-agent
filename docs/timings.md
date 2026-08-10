@@ -91,16 +91,37 @@ greet function. The task is to generate a commit message based on this diff.
 ```
 
 Fixed by adding `--reasoning-parser qwen3` (a registered parser in vLLM v0.27.0), which
-routes it to the separate `reasoning_content` field. Verified after the fix: content came
-back as a clean `WORKING` with no `</think>` prefix.
+routes it out of `content`. Verified after the fix: content came back as a clean
+`WORKING` with no `</think>` prefix.
 
-Note that thinking still *happens* and still costs tokens — a one-word answer burned 150
-completion tokens both before and after. To actually reclaim that latency, disable
-thinking server-side:
+The field is **`message.reasoning`**, not `message.reasoning_content`. Full key set on a
+v0.27.0 response: `annotations, audio, content, function_call, reasoning, refusal, role`.
+
+### Thinking is expensive, and truncation yields `content: null`
+
+Thinking still happens and still costs tokens. Same trivial prompt
+("Say hi in 3 words"), measured:
+
+| Mode | completion tokens | `content` |
+| --- | --- | --- |
+| Thinking (default) | 380 | `"Hi, hello, hey!"` (1454 chars of `reasoning`) |
+| `enable_thinking: false` | 4 | `"Hello there!"` |
+
+That is ~95x the tokens for the same answer. Worse, **if `max_tokens` runs out before the
+model closes its `<think>` block, `content` is `null`** and `finish_reason` is `length` —
+the request looks empty rather than truncated. Measured: the same prompt at
+`max_tokens: 300` and `max_tokens: 800` both returned `content: null`; it only produced an
+answer at 2000.
+
+Any client that sets a modest `max_tokens` will therefore appear broken. Disable thinking
+server-side unless you specifically want it:
 
 ```
 --default-chat-template-kwargs '{"enable_thinking":false}'
 ```
+
+Per-request, clients that allow extra body fields can send
+`"chat_template_kwargs": {"enable_thinking": false}` instead.
 
 Runpod passes `args` as a single string and splits on whitespace, so JSON values in
 `VLLM_EXTRA_ARGS` must contain no spaces.
