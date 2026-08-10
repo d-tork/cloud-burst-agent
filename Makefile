@@ -1,9 +1,10 @@
-.PHONY: help up down status logs follow chat env check
+.PHONY: help up up-yes down status gpus logs follow chat env check
 
 help:
 	@echo "Burst GPU — Qwen3-32B-FP8 on Runpod via vLLM"
 	@echo
 	@echo "  make up       provision the pod and wait for the model to load"
+	@echo "  make gpus     which candidate GPUs are in stock, and where"
 	@echo "  make status   what is running and what it has cost"
 	@echo "  make chat     one-shot smoke test against the endpoint"
 	@echo "  make env      shell exports for OpenAI-compatible clients"
@@ -24,6 +25,12 @@ down:
 
 status:
 	@scripts/status.sh
+
+gpus:
+	@scripts/gpus.sh
+
+gpus-all:
+	@scripts/gpus.sh --all
 
 logs:
 	@scripts/logs.sh 200

@@ -9,14 +9,14 @@ need curl
 need jq
 load_env
 
-pods="$(rp GET "/pods?limit=100")"
-live="$(jq -r '[.items[]? | select(.status != "TERMINATED")] | length' <<<"$pods")"
+pods="$(rp GET "/pods")"
+live="$(jq -r '[.pods[]? | select(.status != "TERMINATED")] | length' <<<"$pods")"
 
 if [[ "$live" == "0" ]]; then
   ok "no live pods — nothing is billing"
 else
   printf '\n%-16s %-14s %-22s %-10s %s\n' "POD" "STATUS" "GPU" "\$/HR" "UPTIME" >&2
-  jq -r '.items[]? | select(.status != "TERMINATED")
+  jq -r '.pods[]? | select(.status != "TERMINATED")
          | [ .id, .status, ((.gpu.count|tostring) + "x " + (.gpu.id // "?")),
              (.cost|tostring), ((.runtime.uptime // 0)|tostring) ] | @tsv' <<<"$pods" \
   | while IFS=$'\t' read -r id status gpu cost uptime; do

@@ -60,11 +60,76 @@ curl -X POST https://<POD-ID>-8000.proxy.runpod.net/v1/chat/completions \
   }'
 ```
 
+## Capacity: the GPU you want is usually sold out
+
+Popular GPUs come and go minute to minute — the console's only advice is to hit
+refresh. `up.sh` automates that instead:
+
+1. `GPU_CANDIDATES` in `config.sh` is an ordered preference list, not a single GPU.
+2. Before deploying it reads live stock from
+   `GET /v2/catalog/gpus?include=AVAILABILITY`, which reports availability
+   **per datacenter** (`NONE`/`LOW`/`MEDIUM`/`HIGH`).
+3. It walks the list and deploys the first candidate it can actually get, skipping
+   anything reading `NONE` or priced over `MAX_HOURLY_USD`.
+4. If the whole list is exhausted it sleeps `RETRY_INTERVAL_SECONDS` and re-checks,
+   for up to `RETRY_MINUTES`. Nothing is created and nothing is billed while it waits.
+
+Stock is a lagging snapshot, so `LOW` frequently still fails to allocate — a failed
+create costs nothing and just advances to the next candidate. If every candidate reads
+`NONE`, one probe of the top choice is attempted anyway per round, since the catalog is
+sometimes staler than reality.
+
+`make gpus` shows the same view by hand: what is in stock in your region, at what price,
+and which other regions have it. Use it when the candidate list needs rethinking.
+
+### Swapping the GPU
+
+Preference order is just the order of the lines. For a permanent change, reorder or edit
+`GPU_CANDIDATES` in `config.sh`. For one run only, override it in the environment —
+commas work so it stays on one line, and the first entry wins when it is in stock:
+
+```bash
+GPU_CANDIDATES="NVIDIA RTX PRO 6000 Blackwell Server Edition" make up   # force one GPU
+GPU_CANDIDATES="NVIDIA RTX PRO 6000 Blackwell Server Edition,NVIDIA H100 80GB HBM3" make up
+MAX_HOURLY_USD=5 make up          # let the pricier fallbacks through
+```
+
+Ids must match `GET /v2/catalog/gpus` exactly; `make gpus-all` prints the valid ones.
+Swapping the GPU on a *running* pod means `make down` then `make up` — with the network
+volume attached the weights are already cached, so coming back up is a warm start.
+
+Note that every entry in `GPU_CANDIDATES` must be able to *run the model*.
+`Qwen3-32B-FP8` needs ≥80GB VRAM and Hopper-or-newer for native FP8, which is why
+A100/A6000/L40S are absent despite being cheap and often available — they would need the
+bf16 `Qwen/Qwen3-32B` instead.
+
+## Persistent weights and warm starts
+
+`config.sh` picks up a network volume automatically when the account has exactly one
+(set `NETWORK_VOLUME_ID` to choose explicitly, or `none` to opt out). When one is
+attached, `up.sh`:
+
+- mounts it at `VOLUME_MOUNT_PATH` (`/runpod-volume`),
+- sets `HF_HOME` there, so downloaded weights survive teardown — the next `make up` is a
+  warm load instead of a ~33GB download,
+- pins `dataCenterIds` to the volume's datacenter, and
+- forces `CLOUD=SECURE`, because community hosts cannot mount network volumes.
+
+**The volume constrains the GPU choice**, which is the whole reason for the
+per-datacenter stock check above: a pod can only mount a volume in its own region. The
+tradeoff is real in both directions — a region with the volume but no GPUs is as useless
+as a GPU with no cached weights. `NETWORK_VOLUME_ID=none` trades warm starts for a search
+across every region.
+
+Size the volume for the weights: `Qwen3-32B-FP8` is ~33GB, so a 50GB volume holds exactly
+one such model plus headroom. The volume bills continuously, unlike the pod.
+
 ## What the scripts do
 
 | Command | Script | Notes |
 | --- | --- | --- |
-| `make up` | `scripts/up.sh` | Preflight → confirm → `POST /v2/pods` → start watchdog → poll `/health` until the model is loaded |
+| `make up` | `scripts/up.sh` | Preflight → confirm → hunt for capacity → `POST /v2/pods` → start watchdog → poll `/health` until the model is loaded |
+| `make gpus` | `scripts/gpus.sh` | Live stock for the candidate list, by region (`--all` for the full catalog) |
 | `make status` | `scripts/status.sh` | Every live pod on the account, `$/hr`, uptime, accrued cost, watchdog liveness |
 | `make logs` / `make follow` | `scripts/logs.sh` | Reads the pod's SSE log stream |
 | `make chat` | `scripts/chat.sh` | One chat completion against the endpoint |
@@ -98,6 +163,10 @@ local machine. It polls the pod every 60s and terminates it when:
 - vLLM reports no running/waiting requests and no new prompt tokens for `IDLE_MINUTES`
   (default 30). The idle clock only starts once the server has answered at least once, so
   a long weight download never trips it.
+
+`MAX_HOURLY_USD` (default $3.50) is the third cap: any candidate priced above it is
+skipped, so falling down the preference list can never quietly cost more than the number
+you agreed to at the prompt.
 
 **This dies with the machine it runs on.** If the laptop sleeps or reboots, the pod keeps
 billing. `make status` says loudly when the watchdog is not running. `make down` remains

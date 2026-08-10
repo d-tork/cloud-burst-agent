@@ -62,6 +62,31 @@ rp() {
   esac
 }
 
+# rp_try METHOD PATH [JSON_BODY] — like rp, but never exits. Prints
+# "HTTP_STATUS<TAB>BODY" and returns non-zero on failure, so callers can decide
+# whether an error is worth retrying.
+rp_try() {
+  local method="$1" path="$2" body="${3:-}"
+  local curl_args=(
+    --silent --show-error --location
+    -X "$method"
+    -H "Authorization: Bearer $RUNPOD_API_KEY"
+    -H "Content-Type: application/json"
+    -w $'\n%{http_code}'
+  )
+  [[ -n "$body" ]] && curl_args+=(--data "$body")
+
+  local response status payload
+  if ! response="$(curl "${curl_args[@]}" "$RUNPOD_API$path" 2>&1)"; then
+    printf '000\t%s' "$response"
+    return 1
+  fi
+  status="${response##*$'\n'}"
+  payload="${response%$'\n'*}"
+  printf '%s\t%s' "$status" "$(tr -d '\n' <<<"$payload")"
+  [[ "$status" == 2* ]]
+}
+
 # --- pod state -------------------------------------------------------------
 
 save_state() {  # save_state KEY VALUE ...
