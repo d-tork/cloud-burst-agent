@@ -62,6 +62,67 @@ rp() {
   esac
 }
 
+# rp_try METHOD PATH [JSON_BODY] — like rp, but never exits. Prints
+# "HTTP_STATUS<TAB>BODY" and returns non-zero on failure, so callers can decide
+# whether an error is worth retrying.
+rp_try() {
+  local method="$1" path="$2" body="${3:-}"
+  local curl_args=(
+    --silent --show-error --location
+    -X "$method"
+    -H "Authorization: Bearer $RUNPOD_API_KEY"
+    -H "Content-Type: application/json"
+    -w $'\n%{http_code}'
+  )
+  [[ -n "$body" ]] && curl_args+=(--data "$body")
+
+  local response status payload
+  if ! response="$(curl "${curl_args[@]}" "$RUNPOD_API$path" 2>&1)"; then
+    printf '000\t%s' "$response"
+    return 1
+  fi
+  status="${response##*$'\n'}"
+  payload="${response%$'\n'*}"
+  printf '%s\t%s' "$status" "$(tr -d '\n' <<<"$payload")"
+  [[ "$status" == 2* ]]
+}
+
+# rp_read PATH [ATTEMPTS] — a GET that tolerates a flaky API, for read-only
+# commands where crashing is worse than waiting. Retries transient failures
+# (429, 5xx, connection errors) with a short backoff.
+#
+# Prints the body and returns 0 on success; returns 2 when the resource is
+# genuinely gone (404); returns 1 when we could not find out. Callers MUST
+# distinguish 1 from an empty result — "we could not reach the API" is not the
+# same as "nothing is running", and reporting the latter would be a lie about
+# billing. Mutating paths (up/down) deliberately keep using `rp` and fail loudly.
+rp_read() {
+  local path="$1" attempts="${2:-3}"
+  local i=0 result rc http payload
+  while :; do
+    i=$(( i + 1 ))
+    result="$(rp_try GET "$path")" && rc=0 || rc=$?
+    http="${result%%$'\t'*}"
+    payload="${result#*$'\t'}"
+
+    if (( rc == 0 )); then
+      printf '%s' "$payload"
+      return 0
+    fi
+
+    case "$http" in
+      404)     return 2 ;;
+      401|403) warn "Runpod rejected the API key (HTTP $http)"; return 1 ;;
+    esac
+
+    if (( i >= attempts )); then
+      warn "Runpod API unreachable after $attempts attempts (last: HTTP $http)"
+      return 1
+    fi
+    sleep "$i"
+  done
+}
+
 # --- pod state -------------------------------------------------------------
 
 save_state() {  # save_state KEY VALUE ...

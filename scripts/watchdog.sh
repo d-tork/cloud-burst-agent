@@ -40,16 +40,17 @@ while :; do
   now="$(date -u +%s)"
 
   # Did someone already tear it down (make down, console, or a crash)?
-  status="$(rp GET "/pods/$POD_ID" 2>/dev/null | jq -r '.status // "GONE"' 2>/dev/null || echo UNREACHABLE)"
+  pod_json="$(rp_read "/pods/$POD_ID" 2>/dev/null)" && read_rc=0 || read_rc=$?
+  case "$read_rc" in
+    0) status="$(jq -r '.status // "GONE"' <<<"$pod_json" 2>/dev/null || echo GONE)" ;;
+    2) status="GONE" ;;
+    *) log "Runpod API unreachable, retrying"; continue ;;
+  esac
   case "$status" in
     GONE|TERMINATED)
       log "pod is $status — nothing left to watch"
       rm -f "$WATCHDOG_PID_FILE"
       exit 0
-      ;;
-    UNREACHABLE)
-      log "Runpod API unreachable, retrying"
-      continue
       ;;
   esac
 

@@ -8,10 +8,16 @@ Steps 2-6 of the workflow below are implemented as bash + `curl` against the Run
 v2 API (`https://api.runpod.io/v2`, spec at `/openapi.json`). No test suite yet;
 `make check` syntax-checks every script without touching the API.
 
-- `config.sh` — all tunables (GPU type, model, vLLM flags, billing caps). Env vars override.
-- `scripts/lib.sh` — shared helpers: `.env` loading, the `rp` API wrapper, `.pod` state file.
-- `scripts/{up,down,status,logs,chat,env,watchdog}.sh` — one concern each, all driven by the `Makefile`.
+- `config.sh` — all tunables (GPU candidate list, model, vLLM flags, billing caps, network volume). Env vars override.
+- `scripts/lib.sh` — shared helpers: `.env` loading, the `rp`/`rp_try` API wrappers, `.pod` state file.
+- `scripts/{up,down,status,gpus,logs,chat,env,watchdog}.sh` — one concern each, all driven by the `Makefile`.
 - `RUNPOD.md` — how it works, plus the two known gaps (watchdog dies with the local machine; no SSH/Tailscale without a custom image).
+
+Two API details that are easy to get wrong: REST v2 list endpoints return a
+resource-named key (`{"pods": []}`, `{"gpus": []}`, `{"networkVolumes": []}`), **not**
+`items` — the MCP tools normalize this, raw `curl` does not. And GPU stock must be read
+per-datacenter from `/v2/catalog/gpus?include=AVAILABILITY`, because a network volume
+pins the pod to its own region.
 
 `.env` holds `RUNPOD_API_KEY` and is gitignored, as is `.pod` (which holds the generated
 per-pod vLLM bearer token). Never print either into a commit, log, or artifact.
